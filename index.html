@@ -20,6 +20,7 @@
 }
 * {box-sizing:border-box;margin:0;padding:0}
 html {scroll-behavior:smooth;scroll-padding-top:90px}
+
 body {
   background:radial-gradient(ellipse at 75% 0%,#281039,transparent 38%),var(--bg);
   color:var(--white);
@@ -481,6 +482,59 @@ document.getElementById("quoteForm").addEventListener("submit", event => {
 function clientAction(action) {
   alert(action + " : l'espace client sera activé après configuration de Firebase.");
 }
+</script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+
+  import {
+    getAuth,
+    createUserWithEmailAndPassword,
+    signInWithEmailAndPassword,
+    signOut,
+    onAuthStateChanged
+  } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+
+  import {
+    getFirestore,
+    collection,
+    addDoc,
+    getDocs,
+    query,
+    where,
+    serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyALms6XllSDiMt0JCGIuRgup1dcRtPSJQE",
+    authDomain: "jojo-studio-officiel.firebaseapp.com",
+    projectId: "jojo-studio-officiel",
+    storageBucket: "jojo-studio-officiel.firebasestorage.app",
+    messagingSenderId: "484568270460",
+    appId: "1:484568270460:web:7ae42fdbb0d6960bf5ebf9"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  console.log("Jojo Studio : Firebase connecté !");
+  console.log("Authentification et Firestore initialisées.");
+
+  window.jojoFirebase = {
+    auth,
+    db,
+    createUserWithEmailAndPassword,
+    signInWithEmailAndPassword,
+    signOut,
+    onAuthStateChanged,
+    collection,
+    addDoc,
+    getDocs,
+    query,
+    where,
+    serverTimestamp
+  };
 </script>
 
 </body>
