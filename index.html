@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -671,7 +670,7 @@ footer a,footer p {
       <button class="button" type="submit">Envoyer ma demande →</button>
 
       <p id="status" class="notice">
-        Formulaire en attente de configuration de son envoi.
+        Formulaire prêt à envoyer votre demande.
       </p>
     </form>
   </div>
@@ -799,13 +798,6 @@ navigation.querySelectorAll("a").forEach(link => {
 
 document.getElementById("year").textContent =
   new Date().getFullYear();
-
-document.getElementById("quoteForm").addEventListener("submit", event => {
-  event.preventDefault();
-
-  document.getElementById("status").textContent =
-    "Le formulaire de devis n'est pas encore connecté à son système d'envoi. Votre demande n'a pas été transmise.";
-});
 </script>
 
 <script type="module">
@@ -823,6 +815,8 @@ import {
   getFirestore,
   doc,
   setDoc,
+  collection,
+  addDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
@@ -839,6 +833,50 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// ENVOI DU FORMULAIRE DE DEVIS DANS FIRESTORE
+const quoteForm = document.getElementById("quoteForm");
+const quoteStatus = document.getElementById("status");
+
+quoteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  if (!quoteForm.reportValidity()) return;
+
+  const submitButton = quoteForm.querySelector('button[type="submit"]');
+  const formData = new FormData(quoteForm);
+
+  submitButton.disabled = true;
+  submitButton.textContent = "Envoi en cours...";
+  quoteStatus.textContent = "Transmission de votre demande...";
+
+  try {
+    await addDoc(collection(db, "quotes"), {
+      name: String(formData.get("name") || "").trim(),
+      email: String(formData.get("email") || "").trim(),
+      service: String(formData.get("service") || ""),
+      message: String(formData.get("message") || "").trim(),
+      status: "nouveau",
+      createdAt: serverTimestamp()
+    });
+
+    quoteStatus.textContent =
+      "Votre demande a bien été envoyée ! Jojo Studio vous répondra prochainement.";
+
+    quoteForm.reset();
+
+  } catch (error) {
+    console.error("Erreur lors de l'envoi du devis :", error);
+
+    quoteStatus.textContent =
+      "L'envoi a échoué. Vérifiez les règles Firestore et réessayez.";
+
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Envoyer ma demande →";
+  }
+});
+
+// ESPACE CLIENT
 const loginForm = document.getElementById("loginForm");
 const registerForm = document.getElementById("registerForm");
 const sessionBox = document.getElementById("sessionBox");
@@ -956,6 +994,7 @@ document.getElementById("logoutButton").addEventListener("click", async () => {
   try {
     await signOut(auth);
     authStatus.textContent = "Vous êtes déconnecté.";
+
   } catch (error) {
     console.error(error);
     authStatus.textContent = "Impossible de se déconnecter.";
