@@ -135,8 +135,62 @@ textarea {resize:vertical}
   background:none;border:0;color:#ce8cff;cursor:pointer;
   text-decoration:underline;margin-top:8px;
 }
-.auth-form[hidden],#sessionBox[hidden] {display:none}
+.auth-form[hidden],#sessionBox[hidden],#founderPanel[hidden] {display:none}
 #sessionBox {display:grid;gap:12px}
+
+/* TABLEAU DE BORD FONDATEUR */
+#founderPanel {
+  max-width:1200px;
+  margin:30px auto;
+  padding:25px;
+  border:1px solid var(--purple);
+  border-radius:20px;
+  background:linear-gradient(145deg,#1d1329,#100b17);
+  box-shadow:0 0 35px #a72cff22;
+}
+.dashboard-title {margin-bottom:20px}
+.dashboard-title h2 {font-size:30px}
+.dashboard-title p {color:var(--muted)}
+.dashboard-stats {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:15px;
+  margin:25px 0;
+}
+.dashboard-stat {
+  background:#090611;
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:20px;
+}
+.dashboard-stat strong {
+  display:block;
+  color:var(--purple);
+  font-size:32px;
+}
+.dashboard-stat span {color:var(--muted)}
+.dashboard-section {
+  margin-top:25px;
+  padding:20px;
+  border:1px solid var(--border);
+  border-radius:14px;
+  background:#100b17;
+}
+.dashboard-section h3 {margin-bottom:15px}
+.dashboard-list {display:grid;gap:12px}
+.dashboard-item {
+  padding:15px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:#090611;
+  overflow-wrap:anywhere;
+}
+.dashboard-item p {color:var(--muted);margin:5px 0}
+.dashboard-item select {max-width:250px}
+.dashboard-item button {margin-top:10px}
+.dashboard-empty {color:var(--muted)}
+.dashboard-refresh {margin-top:20px}
+
 footer {
   padding:45px 6%;border-top:1px solid var(--border);
   display:grid;grid-template-columns:1fr 1fr 1fr;
@@ -160,6 +214,7 @@ footer a,footer p {
   .hero,.about,.contact,.client {grid-template-columns:1fr}
   .hero {padding-top:60px}
   .steps {grid-template-columns:1fr}
+  .dashboard-stats {grid-template-columns:1fr}
 }
 @media(max-width:550px) {
   .services {grid-template-columns:1fr}
@@ -184,7 +239,7 @@ footer a,footer p {
     <a href="#services">Services</a>
     <a href="#devis">Devis</a>
     <a href="#contact">Contact</a>
-    <a href="#client" class="nav-button">Espace client bientôt disponible</a>
+    <a href="#client" class="nav-button">Espace client</a>
   </nav>
 </header>
 
@@ -443,6 +498,55 @@ footer a,footer p {
       </p>
     </div>
   </div>
+
+  <!-- TABLEAU DE BORD FONDATEUR -->
+  <section id="founderPanel" hidden>
+    <div class="dashboard-title">
+      <div class="tag">ADMINISTRATION PRIVÉE</div>
+      <h2>Tableau de bord <span class="purple">Fondateur</span></h2>
+      <p>Bienvenue dans l'administration de Jojo Studio.</p>
+    </div>
+
+    <div class="dashboard-stats">
+      <div class="dashboard-stat">
+        <strong id="founderClientsCount">0</strong>
+        <span>Clients inscrits</span>
+      </div>
+      <div class="dashboard-stat">
+        <strong id="founderQuotesCount">0</strong>
+        <span>Demandes de devis</span>
+      </div>
+      <div class="dashboard-stat">
+        <strong id="founderProjectsCount">0</strong>
+        <span>Projets enregistrés</span>
+      </div>
+    </div>
+
+    <div class="dashboard-section">
+      <h3>Demandes de devis reçues</h3>
+      <div id="founderQuotesList" class="dashboard-list">
+        Chargement...
+      </div>
+    </div>
+
+    <div class="dashboard-section">
+      <h3>Clients inscrits</h3>
+      <div id="founderUsersList" class="dashboard-list">
+        Chargement...
+      </div>
+    </div>
+
+    <div class="dashboard-section">
+      <h3>Projets clients</h3>
+      <div id="founderProjectsList" class="dashboard-list">
+        Chargement...
+      </div>
+    </div>
+
+    <button class="button dashboard-refresh" id="refreshDashboard" type="button">
+      Actualiser le tableau de bord
+    </button>
+  </section>
 </section>
 </main>
 
@@ -506,10 +610,12 @@ import {
   setDoc,
   collection,
   addDoc,
+  getDocs,
+  updateDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
-// CONFIGURATION FIREBASE CORRIGÉE
+// CONFIGURATION FIREBASE
 const firebaseConfig = {
   apiKey: "AIzaSyALms6XllSDiMt0JCGIuRgup1dcRtPSJQE",
   authDomain: "jojo-studio-officiel.firebaseapp.com",
@@ -554,7 +660,7 @@ quoteForm.addEventListener("submit", async (event) => {
     quoteForm.reset();
 
   } catch (error) {
-    console.error("Erreur lors de l'envoi du devis :", error);
+    console.error("Erreur devis :", error);
     quoteStatus.textContent =
       "L'envoi a échoué. Vérifiez les règles Firestore et réessayez.";
 
@@ -569,6 +675,7 @@ const loginForm = document.getElementById("loginForm");
 const registerForm = document.getElementById("registerForm");
 const sessionBox = document.getElementById("sessionBox");
 const authStatus = document.getElementById("authStatus");
+const founderPanel = document.getElementById("founderPanel");
 
 document.getElementById("showRegister").addEventListener("click", () => {
   loginForm.hidden = true;
@@ -668,8 +775,157 @@ loginForm.addEventListener("submit", async (event) => {
   }
 });
 
-// ÉTAT DE CONNEXION
-onAuthStateChanged(auth, (user) => {
+// OUTILS POUR LE TABLEAU DE BORD
+function ajouterTexte(parent, texte, balise = "p") {
+  const element = document.createElement(balise);
+  element.textContent = texte || "";
+  parent.appendChild(element);
+  return element;
+}
+
+function afficherVide(parent, message) {
+  parent.replaceChildren();
+  const p = document.createElement("p");
+  p.className = "dashboard-empty";
+  p.textContent = message;
+  parent.appendChild(p);
+}
+
+// CHARGEMENT DU TABLEAU DE BORD
+async function chargerTableauDeBord() {
+  const quotesList = document.getElementById("founderQuotesList");
+  const usersList = document.getElementById("founderUsersList");
+  const projectsList = document.getElementById("founderProjectsList");
+
+  quotesList.textContent = "Chargement...";
+  usersList.textContent = "Chargement...";
+  projectsList.textContent = "Chargement...";
+
+  try {
+    const [quotesSnapshot, usersSnapshot, projectsSnapshot] =
+      await Promise.all([
+        getDocs(collection(db, "quotes")),
+        getDocs(collection(db, "users")),
+        getDocs(collection(db, "projects"))
+      ]);
+
+    document.getElementById("founderQuotesCount").textContent =
+      quotesSnapshot.size;
+
+    document.getElementById("founderClientsCount").textContent =
+      usersSnapshot.size;
+
+    document.getElementById("founderProjectsCount").textContent =
+      projectsSnapshot.size;
+
+    // DEMANDES DE DEVIS
+    quotesList.replaceChildren();
+
+    if (quotesSnapshot.empty) {
+      afficherVide(quotesList, "Aucune demande de devis pour le moment.");
+    } else {
+      quotesSnapshot.forEach((quoteDocument) => {
+        const data = quoteDocument.data();
+        const item = document.createElement("div");
+        item.className = "dashboard-item";
+
+        ajouterTexte(item, data.name || "Nom non renseigné", "strong");
+        ajouterTexte(item, "E-mail : " + (data.email || "Non renseigné"));
+        ajouterTexte(item, "Service : " + (data.service || "Non renseigné"));
+        ajouterTexte(item, "Message : " + (data.message || "Aucun message"));
+
+        const statusLabel = document.createElement("label");
+        statusLabel.textContent = "Statut de la demande";
+
+        const statusSelect = document.createElement("select");
+
+        ["nouveau", "en cours", "accepté", "refusé", "terminé"].forEach(status => {
+          const option = document.createElement("option");
+          option.value = status;
+          option.textContent = status;
+          statusSelect.appendChild(option);
+        });
+
+        statusSelect.value = data.status || "nouveau";
+        statusLabel.appendChild(statusSelect);
+        item.appendChild(statusLabel);
+
+        const saveButton = document.createElement("button");
+        saveButton.className = "button";
+        saveButton.type = "button";
+        saveButton.textContent = "Enregistrer le statut";
+
+        saveButton.addEventListener("click", async () => {
+          saveButton.disabled = true;
+          saveButton.textContent = "Enregistrement...";
+
+          try {
+            await updateDoc(doc(db, "quotes", quoteDocument.id), {
+              status: statusSelect.value
+            });
+            saveButton.textContent = "Enregistré !";
+          } catch (error) {
+            console.error(error);
+            saveButton.textContent = "Erreur d'enregistrement";
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+
+        item.appendChild(saveButton);
+        quotesList.appendChild(item);
+      });
+    }
+
+    // CLIENTS
+    usersList.replaceChildren();
+
+    if (usersSnapshot.empty) {
+      afficherVide(usersList, "Aucun client inscrit pour le moment.");
+    } else {
+      usersSnapshot.forEach(userDocument => {
+        const data = userDocument.data();
+        const item = document.createElement("div");
+        item.className = "dashboard-item";
+
+        ajouterTexte(item, data.name || "Client", "strong");
+        ajouterTexte(item, data.email || "E-mail non renseigné");
+        usersList.appendChild(item);
+      });
+    }
+
+    // PROJETS
+    projectsList.replaceChildren();
+
+    if (projectsSnapshot.empty) {
+      afficherVide(projectsList, "Aucun projet enregistré pour le moment.");
+    } else {
+      projectsSnapshot.forEach(projectDocument => {
+        const data = projectDocument.data();
+        const item = document.createElement("div");
+        item.className = "dashboard-item";
+
+        ajouterTexte(item, data.name || data.title || "Projet sans nom", "strong");
+        ajouterTexte(item, "Client : " + (data.clientEmail || data.email || "Non renseigné"));
+        ajouterTexte(item, "Statut : " + (data.status || "Non renseigné"));
+
+        projectsList.appendChild(item);
+      });
+    }
+
+  } catch (error) {
+    console.error("Erreur tableau de bord :", error);
+
+    afficherVide(quotesList, "Impossible de charger les devis. Vérifie les règles Firestore.");
+    afficherVide(usersList, "Impossible de charger les clients.");
+    afficherVide(projectsList, "Impossible de charger les projets.");
+  }
+}
+
+// VÉRIFICATION DES DROITS FONDATEUR
+onAuthStateChanged(auth, async (user) => {
+  founderPanel.hidden = true;
+
   if (user) {
     loginForm.hidden = true;
     registerForm.hidden = true;
@@ -680,10 +936,37 @@ onAuthStateChanged(auth, (user) => {
 
     authStatus.textContent = "Bienvenue dans votre espace client.";
 
+    try {
+      // On récupère les droits directement depuis Firebase Authentication.
+      const tokenResult = await user.getIdTokenResult(true);
+
+      if (tokenResult.claims.admin === true) {
+        founderPanel.hidden = false;
+        authStatus.textContent = "Bienvenue, Fondateur de Jojo Studio !";
+        await chargerTableauDeBord();
+      }
+
+    } catch (error) {
+      console.error("Vérification Fondateur impossible :", error);
+    }
+
   } else {
     sessionBox.hidden = true;
     loginForm.hidden = false;
     registerForm.hidden = true;
+    founderPanel.hidden = true;
+  }
+});
+
+// ACTUALISATION DU TABLEAU DE BORD
+document.getElementById("refreshDashboard").addEventListener("click", async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+
+  const tokenResult = await user.getIdTokenResult(true);
+
+  if (tokenResult.claims.admin === true) {
+    await chargerTableauDeBord();
   }
 });
 
