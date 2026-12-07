@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -422,6 +421,12 @@ footer a,footer p {
         </select>
       </label>
       <label>
+        Code promo partenaire (facultatif)
+        <input type="text" name="promoCode" id="promoCode" maxlength="40" placeholder="Ex. JOJO10" autocomplete="off">
+      </label>
+      <p id="promoStatus" class="notice" aria-live="polite">Vous avez un code promo ? Saisissez-le ici.</p>
+      <p id="promoDiscount" class="notice" aria-live="polite"></p>
+      <label>
         Expliquez votre projet
         <textarea name="message" rows="5" required maxlength="5000"></textarea>
       </label>
@@ -523,6 +528,30 @@ footer a,footer p {
     </div>
 
     <div class="dashboard-section">
+      <h3>Codes promo partenaires</h3>
+      <form id="promoAdminForm" class="form-box">
+        <label>Code promo
+          <input type="text" id="newPromoCode" required maxlength="40" placeholder="JOJO10">
+        </label>
+        <label>Nom du partenaire
+          <input type="text" id="newPromoPartner" required maxlength="120" placeholder="Nom du partenaire">
+        </label>
+        <label>Réduction en pourcentage
+          <input type="number" id="newPromoPercent" required min="1" max="90" step="1" placeholder="10">
+        </label>
+        <label>Date d'expiration
+          <input type="date" id="newPromoExpiry" required>
+        </label>
+        <label>Nombre maximal d'utilisations
+          <input type="number" id="newPromoMaxUses" required min="1" max="100000" step="1" placeholder="100">
+        </label>
+        <button class="button" type="submit">Créer le code promo</button>
+        <p id="promoAdminStatus" class="notice" aria-live="polite"></p>
+      </form>
+      <div id="founderPromosList" class="dashboard-list" style="margin-top:15px">Chargement...</div>
+    </div>
+
+    <div class="dashboard-section">
       <h3>Demandes de devis reçues</h3>
       <div id="founderQuotesList" class="dashboard-list">
         Chargement...
@@ -609,11 +638,12 @@ import {
   doc,
   setDoc,
   collection,
-  addDoc,
   getDocs,
   updateDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-functions.js";
 
 // CONFIGURATION FIREBASE
 const firebaseConfig = {
@@ -629,10 +659,55 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const functions = getFunctions(app, "europe-west1");
+
+const checkPromoCallable = httpsCallable(functions, "checkPromo");
+const submitQuoteCallable = httpsCallable(functions, "submitQuote");
+const createPromoCallable = httpsCallable(functions, "createPromo");
+const setPromoActiveCallable = httpsCallable(functions, "setPromoActive");
 
 // FORMULAIRE DE DEVIS
 const quoteForm = document.getElementById("quoteForm");
 const quoteStatus = document.getElementById("status");
+
+const promoInput = document.getElementById("promoCode");
+const promoStatus = document.getElementById("promoStatus");
+const promoDiscount = document.getElementById("promoDiscount");
+
+let checkedPromo = null;
+let promoCheckTimer = null;
+
+promoInput.addEventListener("input", () => {
+  checkedPromo = null;
+  promoDiscount.textContent = "";
+  promoStatus.textContent = promoInput.value.trim()
+    ? "Vérification du code promo..."
+    : "Vous avez un code promo ? Saisissez-le ici.";
+
+  clearTimeout(promoCheckTimer);
+
+  const code = promoInput.value.trim().toUpperCase();
+  if (!code) return;
+
+  promoCheckTimer = setTimeout(async () => {
+    try {
+      const result = await checkPromoCallable({ code });
+      checkedPromo = {
+        code,
+        percent: result.data.percent,
+        partner: result.data.partner
+      };
+
+      promoStatus.textContent = "Code valide ! Partenaire : " + result.data.partner;
+      promoDiscount.textContent =
+        "Réduction appliquée : -" + result.data.percent +
+        " % sur le montant final du devis.";
+    } catch (error) {
+      checkedPromo = null;
+      promoStatus.textContent = error?.message || "Code promo invalide ou expiré.";
+    }
+  }, 450);
+});
 
 quoteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -640,29 +715,36 @@ quoteForm.addEventListener("submit", async (event) => {
 
   const submitButton = quoteForm.querySelector('button[type="submit"]');
   const formData = new FormData(quoteForm);
+  const promoCode = String(formData.get("promoCode") || "").trim().toUpperCase();
 
   submitButton.disabled = true;
   submitButton.textContent = "Envoi en cours...";
   quoteStatus.textContent = "Transmission de votre demande...";
 
   try {
-    await addDoc(collection(db, "quotes"), {
+    const result = await submitQuoteCallable({
       name: String(formData.get("name") || "").trim(),
       email: String(formData.get("email") || "").trim(),
       service: String(formData.get("service") || ""),
       message: String(formData.get("message") || "").trim(),
-      status: "nouveau",
-      createdAt: serverTimestamp()
+      promoCode
     });
 
-    quoteStatus.textContent =
-      "Votre demande a bien été envoyée ! Jojo Studio vous répondra prochainement.";
+    quoteStatus.textContent = result.data.promoPercent
+      ? "Demande envoyée ! Code " + result.data.promoCode +
+        " enregistré : -" + result.data.promoPercent +
+        " %. Jojo Studio vous répondra prochainement."
+      : "Votre demande a bien été envoyée ! Jojo Studio vous répondra prochainement.";
+
     quoteForm.reset();
+    checkedPromo = null;
+    promoDiscount.textContent = "";
+    promoStatus.textContent = "Vous avez un code promo ? Saisissez-le ici.";
 
   } catch (error) {
     console.error("Erreur devis :", error);
     quoteStatus.textContent =
-      "L'envoi a échoué. Vérifiez les règles Firestore et réessayez.";
+      error?.message || "L'envoi a échoué. Réessaie dans quelques instants.";
 
   } finally {
     submitButton.disabled = false;
@@ -791,6 +873,101 @@ function afficherVide(parent, message) {
   parent.appendChild(p);
 }
 
+// GESTION DES CODES PROMO (FONDATEUR)
+const promoAdminForm = document.getElementById("promoAdminForm");
+const promoAdminStatus = document.getElementById("promoAdminStatus");
+const founderPromosList = document.getElementById("founderPromosList");
+
+promoAdminForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const button = promoAdminForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  promoAdminStatus.textContent = "Création du code en cours...";
+
+  try {
+    await createPromoCallable({
+      code: document.getElementById("newPromoCode").value.trim().toUpperCase(),
+      partner: document.getElementById("newPromoPartner").value.trim(),
+      percent: Number(document.getElementById("newPromoPercent").value),
+      expiresAt: document.getElementById("newPromoExpiry").value,
+      maxUses: Number(document.getElementById("newPromoMaxUses").value)
+    });
+
+    promoAdminForm.reset();
+    promoAdminStatus.textContent = "Code promo créé avec succès.";
+    await chargerCodesPromo();
+
+  } catch (error) {
+    console.error(error);
+    promoAdminStatus.textContent =
+      error?.message || "Impossible de créer ce code promo.";
+
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function chargerCodesPromo() {
+  founderPromosList.textContent = "Chargement...";
+
+  try {
+    const snapshot = await getDocs(collection(db, "promoCodes"));
+    founderPromosList.replaceChildren();
+
+    if (snapshot.empty) {
+      afficherVide(founderPromosList, "Aucun code promo créé pour le moment.");
+      return;
+    }
+
+    snapshot.forEach((promoDoc) => {
+      const data = promoDoc.data();
+      const item = document.createElement("div");
+      item.className = "dashboard-item";
+
+      ajouterTexte(item, data.code || promoDoc.id, "strong");
+      ajouterTexte(item, "Partenaire : " + (data.partner || "Non renseigné"));
+      ajouterTexte(item, "Réduction : -" + (data.percent || 0) + " %");
+      ajouterTexte(item, "Utilisations : " + (data.usedCount || 0) + " / " + (data.maxUses || "∞"));
+      ajouterTexte(item, "Expiration : " + (data.expiresAt?.toDate ? data.expiresAt.toDate().toLocaleDateString("fr-FR") : "Non renseignée"));
+      ajouterTexte(item, "État : " + (data.active ? "Actif" : "Désactivé"));
+
+      const button = document.createElement("button");
+      button.className = "button";
+      button.type = "button";
+      button.textContent = data.active ? "Désactiver" : "Activer";
+
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+
+        try {
+          await setPromoActiveCallable({
+            code: promoDoc.id,
+            active: !data.active
+          });
+          await chargerCodesPromo();
+
+        } catch (error) {
+          console.error(error);
+          promoAdminStatus.textContent =
+            error?.message || "Modification impossible.";
+          button.disabled = false;
+        }
+      });
+
+      item.appendChild(button);
+      founderPromosList.appendChild(item);
+    });
+
+  } catch (error) {
+    console.error(error);
+    afficherVide(
+      founderPromosList,
+      "Impossible de charger les codes promo. Vérifie les règles Firestore."
+    );
+  }
+}
+
 // CHARGEMENT DU TABLEAU DE BORD
 async function chargerTableauDeBord() {
   const quotesList = document.getElementById("founderQuotesList");
@@ -800,6 +977,8 @@ async function chargerTableauDeBord() {
   quotesList.textContent = "Chargement...";
   usersList.textContent = "Chargement...";
   projectsList.textContent = "Chargement...";
+
+  await chargerCodesPromo();
 
   try {
     const [quotesSnapshot, usersSnapshot, projectsSnapshot] =
@@ -823,6 +1002,7 @@ async function chargerTableauDeBord() {
 
     if (quotesSnapshot.empty) {
       afficherVide(quotesList, "Aucune demande de devis pour le moment.");
+
     } else {
       quotesSnapshot.forEach((quoteDocument) => {
         const data = quoteDocument.data();
@@ -864,9 +1044,11 @@ async function chargerTableauDeBord() {
               status: statusSelect.value
             });
             saveButton.textContent = "Enregistré !";
+
           } catch (error) {
             console.error(error);
             saveButton.textContent = "Erreur d'enregistrement";
+
           } finally {
             saveButton.disabled = false;
           }
@@ -882,6 +1064,7 @@ async function chargerTableauDeBord() {
 
     if (usersSnapshot.empty) {
       afficherVide(usersList, "Aucun client inscrit pour le moment.");
+
     } else {
       usersSnapshot.forEach(userDocument => {
         const data = userDocument.data();
@@ -899,6 +1082,7 @@ async function chargerTableauDeBord() {
 
     if (projectsSnapshot.empty) {
       afficherVide(projectsList, "Aucun projet enregistré pour le moment.");
+
     } else {
       projectsSnapshot.forEach(projectDocument => {
         const data = projectDocument.data();
@@ -937,7 +1121,6 @@ onAuthStateChanged(auth, async (user) => {
     authStatus.textContent = "Bienvenue dans votre espace client.";
 
     try {
-      // On récupère les droits directement depuis Firebase Authentication.
       const tokenResult = await user.getIdTokenResult(true);
 
       if (tokenResult.claims.admin === true) {
